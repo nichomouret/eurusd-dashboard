@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EUR/USD · Intraday Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Syne:wght@400;500;600;700&display=swap');
+
+  :root {
+    --bg:        #0a0c10;
+    --bg2:       #0f1218;
+    --bg3:       #161b24;
+    --bg4:       #1d2430;
+    --border:    #242c3a;
+    --border2:   #2e3a4d;
+    --text:      #e2e8f0;
+    --text2:     #8899b0;
+    --text3:     #4d6080;
+    --accent:    #3b82f6;
+    --accent2:   #60a5fa;
+    --green:     #22c55e;
+    --green2:    #16a34a;
+    --red:       #ef4444;
+    --red2:      #dc2626;
+    --yellow:    #eab308;
+    --purple:    #8b5cf6;
+    --teal:      #14b8a6;
+    --font-mono: 'JetBrains Mono', monospace;
+    --font-disp: 'Syne', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-mono); }
+
+  /* ── HEADER ── */
+  #header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 20px; border-bottom: 1px solid var(--border);
+    background: var(--bg2); position: sticky; top: 0; z-index: 100;
+  }
+  #header-left { display: flex; align-items: center; gap: 16px; }
+  #pair-label { font-family: var(--font-disp); font-size: 20px; font-weight: 700; letter-spacing: 1px; color: var(--text); }
+  #live-price { font-size: 28px; font-weight: 600; color: var(--text); transition: color 0.3s; }
+  #price-change { font-size: 13px; padding: 2px 8px; border-radius: 4px; }
+  .change-pos { background: rgba(34,197,94,.15); color: var(--green); }
+  .change-neg { background: rgba(239,68,68,.15); color: var(--red); }
+  #spread-badge { font-size: 11px; color: var(--text3); background: var(--bg3); border: 1px solid var(--border); padding: 3px 10px; border-radius: 4px; }
+  #header-right { display: flex; align-items: center; gap: 12px; }
+  #session-badge { font-size: 11px; padding: 3px 10px; border-radius: 4px; border: 1px solid; }
+  .session-london { border-color: rgba(59,130,246,.4); color: var(--accent2); background: rgba(59,130,246,.1); }
+  .session-ny { border-color: rgba(34,197,94,.4); color: var(--green); background: rgba(34,197,94,.1); }
+  .session-asia { border-color: rgba(139,92,246,.4); color: var(--purple); background: rgba(139,92,246,.1); }
+  .session-overlap { border-color: rgba(234,179,8,.4); color: var(--yellow); background: rgba(234,179,8,.1); }
+  #clock { font-size: 13px; color: var(--text2); }
+  #refresh-btn {
+    font-family: var(--font-mono); font-size: 11px; cursor: pointer;
+    background: var(--bg3); border: 1px solid var(--border2); color: var(--text2);
+    padding: 5px 12px; border-radius: 4px; transition: all .2s;
+  }
+  #refresh-btn:hover { border-color: var(--accent); color: var(--accent2); }
+
+  /* ── TF TABS ── */
+  #tf-bar { display: flex; gap: 4px; padding: 10px 20px; background: var(--bg2); border-bottom: 1px solid var(--border); }
+  .tf-btn {
+    font-family: var(--font-mono); font-size: 11px; cursor: pointer;
+    background: transparent; border: 1px solid var(--border); color: var(--text3);
+    padding: 4px 12px; border-radius: 3px; transition: all .15s;
+  }
+  .tf-btn:hover { color: var(--text2); border-color: var(--border2); }
+  .tf-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  /* ── MAIN LAYOUT ── */
+  #main { display: grid; grid-template-columns: 1fr 320px; grid-template-rows: auto auto; gap: 1px; background: var(--border); height: calc(100vh - 97px); }
+  #chart-panel { background: var(--bg); grid-row: 1 / 3; display: flex; flex-direction: column; }
+  #right-top { background: var(--bg); overflow-y: auto; }
+  #right-bot { background: var(--bg); overflow-y: auto; }
+
+  #chart-container { flex: 1; min-height: 0; }
+
+  /* ── PANEL HEADERS ── */
+  .panel-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px; border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+  }
+  .panel-title { font-family: var(--font-disp); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text2); }
+
+  /* ── INDICATORS STRIP ── */
+  #indicators-strip { display: flex; gap: 0; border-top: 1px solid var(--border); background: var(--bg2); }
+  .ind-block { flex: 1; padding: 8px 14px; border-right: 1px solid var(--border); }
+  .ind-block:last-child { border-right: none; }
+  .ind-label { font-size: 9px; text-transform: uppercase; letter-spacing: .08em; color: var(--text3); margin-bottom: 3px; }
+  .ind-val { font-size: 13px; font-weight: 500; }
+  .ind-sig { font-size: 9px; margin-top: 2px; }
+  .sig-bull { color: var(--green); }
+  .sig-bear { color: var(--red); }
+  .sig-neut { color: var(--text3); }
+
+  /* ── SCREENER ── */
+  #screener { padding: 0; }
+  .screen-row {
+    display: grid; grid-template-columns: 80px 1fr 60px 50px;
+    align-items: center; gap: 8px;
+    padding: 9px 14px; border-bottom: 1px solid var(--border);
+    transition: background .1s; cursor: pointer;
+  }
+  .screen-row:hover { background: var(--bg3); }
+  .screen-pair { font-size: 12px; font-weight: 500; color: var(--text); }
+  .screen-bars { display: flex; gap: 2px; align-items: center; }
+  .screen-bar { width: 3px; border-radius: 1px; }
+  .screen-score { font-size: 11px; text-align: right; font-weight: 500; }
+  .screen-dir { font-size: 10px; padding: 2px 6px; border-radius: 3px; text-align: center; font-weight: 600; }
+  .dir-long { background: rgba(34,197,94,.15); color: var(--green); }
+  .dir-short { background: rgba(239,68,68,.15); color: var(--red); }
+  .dir-wait { background: rgba(234,179,8,.1); color: var(--yellow); }
+
+  /* ── MACRO CALENDAR ── */
+  #macro-cal { padding: 0; }
+  .macro-event {
+    padding: 10px 14px; border-bottom: 1px solid var(--border); transition: background .1s;
+  }
+  .macro-event:hover { background: var(--bg3); }
+  .macro-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .macro-time { font-size: 10px; color: var(--text3); }
+  .macro-impact { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .impact-high { background: var(--red); box-shadow: 0 0 6px var(--red); }
+  .impact-med  { background: var(--yellow); }
+  .impact-low  { background: var(--text3); }
+  .macro-name { font-size: 12px; color: var(--text); }
+  .macro-bot { display: flex; gap: 12px; margin-top: 4px; }
+  .macro-figure { font-size: 10px; color: var(--text3); }
+  .macro-figure span { color: var(--text2); }
+  .macro-ccy { font-size: 9px; padding: 1px 5px; border-radius: 2px; background: var(--bg4); color: var(--text3); }
+
+  /* ── AI PANEL ── */
+  #ai-panel { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  #ai-btn {
+    width: 100%; font-family: var(--font-mono); font-size: 12px; cursor: pointer;
+    background: linear-gradient(135deg, rgba(59,130,246,.2), rgba(139,92,246,.2));
+    border: 1px solid rgba(59,130,246,.4); color: var(--accent2);
+    padding: 9px; border-radius: 6px; transition: all .2s;
+  }
+  #ai-btn:hover:not(:disabled) { border-color: var(--accent); background: linear-gradient(135deg, rgba(59,130,246,.3), rgba(139,92,246,.3)); }
+  #ai-btn:disabled { opacity: .5; cursor: not-allowed; }
+  #ai-output {
+    background: var(--bg3); border: 1px solid var(--border2); border-radius: 6px;
+    padding: 12px; font-size: 11px; line-height: 1.7; color: var(--text2);
+    min-height: 80px; white-space: pre-wrap;
+  }
+  #ai-output .ai-tag { color: var(--accent2); font-weight: 600; }
+  #ai-output .ai-bull { color: var(--green); }
+  #ai-output .ai-bear { color: var(--red); }
+
+  /* ── LEVELS PANEL ── */
+  #levels-panel { padding: 10px 14px; }
+  .level-line { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 11px; }
+  .level-line:last-child { border-bottom: none; }
+  .level-lbl { color: var(--text3); }
+  .level-price { font-weight: 500; font-size: 12px; }
+  .level-r { color: var(--red); }
+  .level-s { color: var(--green); }
+  .level-pivot { color: var(--yellow); }
+  .level-cur { color: var(--accent2); }
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  /* ── PULSE ANIMATION ── */
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.4; } }
+  .live-dot { width:6px; height:6px; border-radius:50%; background:var(--green); animation: pulse 2s infinite; display:inline-block; margin-right:6px; }
+
+  /* ── LOADING ── */
+  .loading-text { color: var(--text3); font-size: 11px; padding: 20px; text-align: center; }
+
+  /* ── MOBILE ── */
+  @media(max-width:768px){
+    #main { grid-template-columns:1fr; height:auto; }
+    #right-top, #right-bot { height: auto; }
+  }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div id="header">
+  <div id="header-left">
+    <span id="pair-label">EUR/USD</span>
+    <span id="live-price">—</span>
+    <span id="price-change" class="change-pos">—</span>
+    <span id="spread-badge">Spread: —</span>
+  </div>
+  <div id="header-right">
+    <span class="live-dot"></span>
+    <span id="session-badge" class="session-london">— Session</span>
+    <span id="clock">—</span>
+    <button id="refresh-btn" onclick="refreshAll()">↻ Refresh</button>
+  </div>
+</div>
+
+<!-- TIMEFRAME BAR -->
+<div id="tf-bar">
+  <button class="tf-btn" onclick="setTF('1min')">1m</button>
+  <button class="tf-btn active" onclick="setTF('5min')">5m</button>
+  <button class="tf-btn" onclick="setTF('15min')">15m</button>
+  <button class="tf-btn" onclick="setTF('1h')">1H</button>
+  <button class="tf-btn" onclick="setTF('4h')">4H</button>
+  <button class="tf-btn" onclick="setTF('1day')">D</button>
+</div>
+
+<!-- MAIN GRID -->
+<div id="main">
+
+  <!-- LEFT: CHART -->
+  <div id="chart-panel">
+    <div id="chart-container"></div>
+    <div id="indicators-strip">
+      <div class="ind-block">
+        <div class="ind-label">RSI 14</div>
+        <div class="ind-val" id="rsi-val">—</div>
+        <div class="ind-sig" id="rsi-sig">—</div>
+      </div>
+      <div class="ind-block">
+        <div class="ind-label">MACD</div>
+        <div class="ind-val" id="macd-val">—</div>
+        <div class="ind-sig" id="macd-sig">—</div>
+      </div>
+      <div class="ind-block">
+        <div class="ind-label">EMA 9/21</div>
+        <div class="ind-val" id="ema-val">—</div>
+        <div class="ind-sig" id="ema-sig">—</div>
+      </div>
+      <div class="ind-block">
+        <div class="ind-label">ATR 14</div>
+        <div class="ind-val" id="atr-val">—</div>
+        <div class="ind-sig" id="atr-sig">—</div>
+      </div>
+      <div class="ind-block">
+        <div class="ind-label">Momentum</div>
+        <div class="ind-val" id="mom-val">—</div>
+        <div class="ind-sig" id="mom-sig">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT TOP: TABS -->
+  <div id="right-top">
+    <div class="panel-hdr">
+      <span class="panel-title" id="rt-title">Niveaux & Pivots</span>
+      <div style="display:flex;gap:6px;">
+        <button class="tf-btn active" onclick="showRightPanel('levels')" id="tab-levels">Niveaux</button>
+        <button class="tf-btn" onclick="showRightPanel('screener')" id="tab-screen">Screener</button>
+      </div>
+    </div>
+
+    <!-- LEVELS -->
+    <div id="levels-panel">
+      <div class="loading-text">Chargement des niveaux…</div>
+    </div>
+
+    <!-- SCREENER (hidden) -->
+    <div id="screener" style="display:none">
+      <div class="loading-text">Calcul des signaux…</div>
+    </div>
+  </div>
+
+  <!-- RIGHT BOTTOM: MACRO + AI -->
+  <div id="right-bot">
+    <div class="panel-hdr">
+      <span class="panel-title" id="rb-title">Macro + IA</span>
+      <div style="display:flex;gap:6px;">
+        <button class="tf-btn active" onclick="showBotPanel('macro')" id="tab-macro">Macro</button>
+        <button class="tf-btn" onclick="showBotPanel('ai')" id="tab-ai">IA Analyse</button>
+      </div>
+    </div>
+
+    <!-- MACRO -->
+    <div id="macro-cal">
+      <div class="loading-text">Chargement calendrier…</div>
+    </div>
+
+    <!-- AI (hidden) -->
+    <div id="ai-panel" style="display:none">
+      <button id="ai-btn" onclick="runAI()">⚡ Analyser le setup EUR/USD maintenant</button>
+      <div id="ai-output">Clique sur le bouton pour lancer l'analyse IA du setup actuel…</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// CONFIG
+// ═══════════════════════════════════════════════════════
+// Option A : utilise ton proxy xaueur existant s'il supporte d'autres symboles
+// Option B : déploie le nouveau proxy eurusd-proxy sur Railway
+// ⬇ Remplace par l'URL de ton proxy Railway (xaueur-proxy ou nouveau eurusd-proxy)
+const PROXY_BASE = 'https://YOUR-PROXY.railway.app'; // ← ex: https://xaueur-proxy-xxx.railway.app
+
+// ═══════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════
+let currentTF = '5min';
+let chart, candleSeries, ema9Series, ema21Series, ema50Series;
+let lastPrice = null, prevClose = null;
+let candles = [];
+
+// ═══════════════════════════════════════════════════════
+// CLOCK & SESSION
+// ═══════════════════════════════════════════════════════
+function updateClock() {
+  const now = new Date();
+  const utc = now.getTime() + now.getTimezoneOffset() * 60000;
+  const londonH = new Date(utc + 0 * 3600000).getHours(); // UTC+0 (hiver) / UTC+1 été — simplification UTC
+  const nyH = new Date(utc - 4 * 3600000).getHours();
+  const utcH = new Date(utc).getHours();
+  const utcM = String(new Date(utc).getMinutes()).padStart(2,'0');
+
+  document.getElementById('clock').textContent = `UTC ${utcH}:${utcM}`;
+
+  // Sessions
+  const badge = document.getElementById('session-badge');
+  // Asia: 00-09 UTC, London: 07-16 UTC, NY: 13-22 UTC
+  const isAsia   = utcH >= 0  && utcH < 7;
+  const isLondon = utcH >= 7  && utcH < 16;
+  const isNY     = utcH >= 13 && utcH < 22;
+  const overlap  = utcH >= 13 && utcH < 16;
+
+  badge.className = 'session-badge';
+  if (overlap)       { badge.classList.add('session-overlap'); badge.textContent = 'London/NY Overlap'; }
+  else if (isNY)     { badge.classList.add('session-ny');      badge.textContent = 'New York Open'; }
+  else if (isLondon) { badge.classList.add('session-london');  badge.textContent = 'London Open'; }
+  else               { badge.classList.add('session-asia');    badge.textContent = 'Asian Session'; }
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ═══════════════════════════════════════════════════════
+// CHART INIT
+// ═══════════════════════════════════════════════════════
+function initChart() {
+  const container = document.getElementById('chart-container');
+  container.innerHTML = '';
+  chart = LightweightCharts.createChart(container, {
+    width: container.clientWidth,
+    height: container.clientHeight,
+    layout: { background: { color: '#0a0c10' }, textColor: '#8899b0' },
+    grid: { vertLines: { color: '#161b24' }, horzLines: { color: '#161b24' } },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+    rightPriceScale: { borderColor: '#242c3a' },
+    timeScale: { borderColor: '#242c3a', timeVisible: true, secondsVisible: false },
+  });
+
+  candleSeries = chart.addCandlestickSeries({
+    upColor: '#22c55e', downColor: '#ef4444',
+    borderUpColor: '#22c55e', borderDownColor: '#ef4444',
+    wickUpColor: '#22c55e', wickDownColor: '#ef4444',
+  });
+
+  ema9Series  = chart.addLineSeries({ color: '#3b82f6', lineWidth: 1, priceLineVisible: false });
+  ema21Series = chart.addLineSeries({ color: '#eab308', lineWidth: 1, priceLineVisible: false });
+  ema50Series = chart.addLineSeries({ color: '#8b5cf6', lineWidth: 1, priceLineVisible: false });
+
+  const ro = new ResizeObserver(() => {
+    if (chart) chart.resize(container.clientWidth, container.clientHeight);
+  });
+  ro.observe(container);
+}
+
+// ═══════════════════════════════════════════════════════
+// FETCH CANDLES
+// ═══════════════════════════════════════════════════════
+async function fetchCandles(tf) {
+  try {
+    // TwelveData: le slash doit être encodé %2F dans l'URL
+    const url = `${PROXY_BASE}/candles?symbol=EUR%2FUSD&interval=${tf}&outputsize=150`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data.values || data.status === 'error') throw new Error(data.message || 'No values');
+    const parsed = data.values.map(v => ({
+      time:  Math.floor(new Date(v.datetime).getTime() / 1000),
+      open:  parseFloat(v.open),
+      high:  parseFloat(v.high),
+      low:   parseFloat(v.low),
+      close: parseFloat(v.close),
+    })).reverse();
+    // Sanity check: EUR/USD doit être entre 0.90 et 1.30
+    const last = parsed[parsed.length - 1].close;
+    if (last < 0.90 || last > 1.40) throw new Error(`Prix suspect: ${last}`);
+    console.log(`✓ EUR/USD live — dernier close: ${last}`);
+    return parsed;
+  } catch(e) {
+    console.warn('Candle fetch (demo mode):', e.message);
+    return generateMockCandles(tf);
+  }
+}
+
+function generateMockCandles(tf) {
+  // Mock data fallback for demo when proxy not configured
+  const now = Math.floor(Date.now() / 1000);
+  const intervals = { '1min':60,'5min':300,'15min':900,'1h':3600,'4h':14400,'1day':86400 };
+  const step = intervals[tf] || 300;
+  const candles = [];
+  let close = 1.1500 + (Math.random() - 0.5) * 0.005;
+  for (let i = 149; i >= 0; i--) {
+    const t = now - i * step;
+    const o = close;
+    const change = (Math.random() - 0.48) * 0.0008;
+    close = parseFloat((o + change).toFixed(5));
+    const high = parseFloat((Math.max(o,close) + Math.random() * 0.0003).toFixed(5));
+    const low  = parseFloat((Math.min(o,close) - Math.random() * 0.0003).toFixed(5));
+    candles.push({ time: t, open: o, high, low, close });
+  }
+  return candles;
+}
+
+// ═══════════════════════════════════════════════════════
+// FETCH LIVE PRICE
+// ═══════════════════════════════════════════════════════
+async function fetchPrice() {
+  try {
+    const res = await fetch(`${PROXY_BASE}/price?symbol=EUR%2FUSD`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const p = parseFloat(data.price);
+    if (isNaN(p) || p < 0.90 || p > 1.40) throw new Error(`Prix suspect: ${p}`);
+    return p;
+  } catch(e) {
+    // Demo fallback — prix stable, pas de dérive aléatoire cumulative
+    return lastPrice ? parseFloat((lastPrice + (Math.random()-0.5)*0.00015).toFixed(5)) : 1.1500;
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// INDICATORS
+// ═══════════════════════════════════════════════════════
+function calcEMA(data, period) {
+  const k = 2 / (period + 1);
+  const result = [];
+  let ema = data[0].close;
+  result.push({ time: data[0].time, value: ema });
+  for (let i = 1; i < data.length; i++) {
+    ema = data[i].close * k + ema * (1 - k);
+    result.push({ time: data[i].time, value: parseFloat(ema.toFixed(5)) });
+  }
+  return result;
+}
+
+function calcRSI(data, period = 14) {
+  let gains = 0, losses = 0;
+  for (let i = 1; i <= period; i++) {
+    const diff = data[i].close - data[i-1].close;
+    if (diff >= 0) gains += diff; else losses -= diff;
+  }
+  let avgG = gains / period, avgL = losses / period;
+  for (let i = period + 1; i < data.length; i++) {
+    const diff = data[i].close - data[i-1].close;
+    avgG = (avgG * (period-1) + Math.max(diff,0)) / period;
+    avgL = (avgL * (period-1) + Math.max(-diff,0)) / period;
+  }
+  return avgL === 0 ? 100 : parseFloat((100 - 100/(1 + avgG/avgL)).toFixed(1));
+}
+
+function calcMACD(data) {
+  const ema12 = calcEMA(data, 12);
+  const ema26 = calcEMA(data, 26);
+  const last12 = ema12[ema12.length-1].value;
+  const last26 = ema26[ema26.length-1].value;
+  const macd = parseFloat((last12 - last26).toFixed(5));
+  return macd;
+}
+
+function calcATR(data, period = 14) {
+  const trs = [];
+  for (let i = 1; i < data.length; i++) {
+    const tr = Math.max(
+      data[i].high - data[i].low,
+      Math.abs(data[i].high - data[i-1].close),
+      Math.abs(data[i].low  - data[i-1].close)
+    );
+    trs.push(tr);
+  }
+  const atr = trs.slice(-period).reduce((a,b) => a+b, 0) / period;
+  return parseFloat((atr * 10000).toFixed(1)); // in pips
+}
+
+function updateIndicators(data) {
+  const rsi = calcRSI(data);
+  const macd = calcMACD(data);
+  const atr = calcATR(data);
+  const ema9  = calcEMA(data, 9);
+  const ema21 = calcEMA(data, 21);
+  const e9  = ema9[ema9.length-1].value;
+  const e21 = ema21[ema21.length-1].value;
+  const cur = data[data.length-1].close;
+  const prev = data[data.length-6].close;
+  const mom = parseFloat(((cur - prev)*10000).toFixed(1));
+
+  // RSI
+  document.getElementById('rsi-val').textContent = rsi;
+  const rsiEl = document.getElementById('rsi-sig');
+  if (rsi > 70) { rsiEl.textContent = 'Overbought'; rsiEl.className = 'ind-sig sig-bear'; }
+  else if (rsi < 30) { rsiEl.textContent = 'Oversold'; rsiEl.className = 'ind-sig sig-bull'; }
+  else if (rsi > 55) { rsiEl.textContent = 'Haussier'; rsiEl.className = 'ind-sig sig-bull'; }
+  else if (rsi < 45) { rsiEl.textContent = 'Baissier'; rsiEl.className = 'ind-sig sig-bear'; }
+  else { rsiEl.textContent = 'Neutre'; rsiEl.className = 'ind-sig sig-neut'; }
+
+  // MACD
+  document.getElementById('macd-val').textContent = macd.toFixed(5);
+  const macdEl = document.getElementById('macd-sig');
+  if (macd > 0.0002) { macdEl.textContent = '▲ Bullish'; macdEl.className = 'ind-sig sig-bull'; }
+  else if (macd < -0.0002) { macdEl.textContent = '▼ Bearish'; macdEl.className = 'ind-sig sig-bear'; }
+  else { macdEl.textContent = '— Flat'; macdEl.className = 'ind-sig sig-neut'; }
+
+  // EMA
+  document.getElementById('ema-val').textContent = e9 > e21 ? 'Bull Cross' : 'Bear Cross';
+  const emaEl = document.getElementById('ema-sig');
+  const above = cur > e9 && e9 > e21;
+  const below = cur < e9 && e9 < e21;
+  if (above) { emaEl.textContent = 'Prix > EMA9 > EMA21'; emaEl.className = 'ind-sig sig-bull'; }
+  else if (below) { emaEl.textContent = 'Prix < EMA9 < EMA21'; emaEl.className = 'ind-sig sig-bear'; }
+  else { emaEl.textContent = 'Mixed'; emaEl.className = 'ind-sig sig-neut'; }
+
+  // ATR
+  document.getElementById('atr-val').textContent = atr + ' pips';
+  const atrEl = document.getElementById('atr-sig');
+  if (atr > 15) { atrEl.textContent = 'Haute volatilité'; atrEl.className = 'ind-sig sig-bull'; }
+  else if (atr < 5) { atrEl.textContent = 'Faible volatilité'; atrEl.className = 'ind-sig sig-bear'; }
+  else { atrEl.textContent = 'Normale'; atrEl.className = 'ind-sig sig-neut'; }
+
+  // Momentum
+  document.getElementById('mom-val').textContent = (mom > 0 ? '+' : '') + mom + ' pips';
+  const momEl = document.getElementById('mom-sig');
+  if (mom > 3) { momEl.textContent = '▲ Fort haussier'; momEl.className = 'ind-sig sig-bull'; }
+  else if (mom < -3) { momEl.textContent = '▼ Fort baissier'; momEl.className = 'ind-sig sig-bear'; }
+  else { momEl.textContent = '— Faible'; momEl.className = 'ind-sig sig-neut'; }
+
+  return { rsi, macd, e9, e21, atr, mom, cur };
+}
+
+// ═══════════════════════════════════════════════════════
+// PIVOT LEVELS
+// ═══════════════════════════════════════════════════════
+function calcPivots(data) {
+  // Use last completed daily candle
+  const recent = data.slice(-20);
+  const h = Math.max(...recent.map(c => c.high));
+  const l = Math.min(...recent.map(c => c.low));
+  const c = recent[recent.length-1].close;
+  const pivot = parseFloat(((h + l + c) / 3).toFixed(5));
+  const r1 = parseFloat((2*pivot - l).toFixed(5));
+  const r2 = parseFloat((pivot + (h - l)).toFixed(5));
+  const r3 = parseFloat((h + 2*(pivot - l)).toFixed(5));
+  const s1 = parseFloat((2*pivot - h).toFixed(5));
+  const s2 = parseFloat((pivot - (h - l)).toFixed(5));
+  const s3 = parseFloat((l - 2*(h - pivot)).toFixed(5));
+  return { pivot, r1, r2, r3, s1, s2, s3, cur: c };
+}
+
+function renderLevels(data) {
+  const { pivot, r1, r2, r3, s1, s2, s3, cur } = calcPivots(data);
+  const panel = document.getElementById('levels-panel');
+  panel.innerHTML = `
+    <div style="padding:10px 14px 6px;font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;">Pivots camarilla (20 bougies)</div>
+    <div class="level-line"><span class="level-lbl">R3</span><span class="level-price level-r">${r3}</span><span style="font-size:10px;color:var(--text3)">+${((r3-cur)*10000).toFixed(0)} pips</span></div>
+    <div class="level-line"><span class="level-lbl">R2</span><span class="level-price level-r">${r2}</span><span style="font-size:10px;color:var(--text3)">+${((r2-cur)*10000).toFixed(0)} pips</span></div>
+    <div class="level-line"><span class="level-lbl">R1</span><span class="level-price level-r">${r1}</span><span style="font-size:10px;color:var(--text3)">+${((r1-cur)*10000).toFixed(0)} pips</span></div>
+    <div class="level-line" style="background:rgba(234,179,8,.05)"><span class="level-lbl" style="color:var(--yellow)">Pivot</span><span class="level-price level-pivot">${pivot}</span><span style="font-size:10px;color:var(--yellow)">${cur > pivot ? '↑ Au-dessus' : '↓ En-dessous'}</span></div>
+    <div class="level-line"><span class="level-lbl">S1</span><span class="level-price level-s">${s1}</span><span style="font-size:10px;color:var(--text3)">${((cur-s1)*10000).toFixed(0)} pips</span></div>
+    <div class="level-line"><span class="level-lbl">S2</span><span class="level-price level-s">${s2}</span><span style="font-size:10px;color:var(--text3)">${((cur-s2)*10000).toFixed(0)} pips</span></div>
+    <div class="level-line"><span class="level-lbl">S3</span><span class="level-price level-s">${s3}</span><span style="font-size:10px;color:var(--text3)">${((cur-s3)*10000).toFixed(0)} pips</span></div>
+    <div style="padding:10px 14px 6px;margin-top:4px;font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;border-top:1px solid var(--border)">Prix actuel</div>
+    <div class="level-line"><span class="level-lbl">Last</span><span class="level-price level-cur">${cur}</span><span style="font-size:10px;color:var(--text3)">—</span></div>
+  `;
+}
+
+// ═══════════════════════════════════════════════════════
+// SCREENER
+// ═══════════════════════════════════════════════════════
+const PAIRS = [
+  { pair: 'EUR/USD', sym: 'EUR/USD' },
+  { pair: 'GBP/USD', sym: 'GBP/USD' },
+  { pair: 'USD/JPY', sym: 'USD/JPY' },
+  { pair: 'EUR/GBP', sym: 'EUR/GBP' },
+  { pair: 'AUD/USD', sym: 'AUD/USD' },
+  { pair: 'USD/CHF', sym: 'USD/CHF' },
+];
+
+async function renderScreener() {
+  const screener = document.getElementById('screener');
+  screener.innerHTML = '<div class="loading-text">Calcul des signaux…</div>';
+
+  const rows = await Promise.all(PAIRS.map(async ({pair, sym}) => {
+    try {
+      const res = await fetch(`${PROXY_BASE}/candles?symbol=${sym.replace('/','%2F')}&interval=5min&outputsize=50`);
+      const data = await res.json();
+      const candles = data.values.map(v => ({ close: parseFloat(v.close), high: parseFloat(v.high), low: parseFloat(v.low) })).reverse();
+      const rsi = calcRSI(candles);
+      const e9  = calcEMA(candles, 9).slice(-1)[0].value;
+      const e21 = calcEMA(candles, 21).slice(-1)[0].value;
+      const cur = candles[candles.length-1].close;
+      const score = Math.round(rsi);
+      const bullish = cur > e9 && e9 > e21 && rsi > 50;
+      const bearish = cur < e9 && e9 < e21 && rsi < 50;
+      return { pair, rsi, bullish, bearish, score };
+    } catch {
+      const rsi = 40 + Math.random() * 20;
+      return { pair, rsi: parseFloat(rsi.toFixed(1)), bullish: rsi > 55, bearish: rsi < 45, score: Math.round(rsi) };
+    }
+  }));
+
+  screener.innerHTML = rows.map(r => {
+    const dir = r.bullish ? '<span class="screen-dir dir-long">LONG</span>' :
+                r.bearish ? '<span class="screen-dir dir-short">SHORT</span>' :
+                            '<span class="screen-dir dir-wait">WAIT</span>';
+    const bars = Array.from({length:10}, (_,i) => {
+      const filled = i < Math.round(r.rsi/10);
+      const col = r.rsi > 70 ? '#ef4444' : r.rsi > 55 ? '#22c55e' : r.rsi < 30 ? '#8b5cf6' : '#4d6080';
+      const h = 4 + i * 2;
+      return `<div class="screen-bar" style="height:${h}px;background:${filled?col:'#1d2430'}"></div>`;
+    }).join('');
+    const scoreCol = r.rsi > 70 ? '#ef4444' : r.rsi > 55 ? '#22c55e' : r.rsi < 45 ? '#ef4444' : '#8899b0';
+    return `<div class="screen-row">
+      <span class="screen-pair">${r.pair}</span>
+      <div class="screen-bars">${bars}</div>
+      <span class="screen-score" style="color:${scoreCol}">${r.rsi}</span>
+      ${dir}
+    </div>`;
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════════════
+// MACRO CALENDAR
+// ═══════════════════════════════════════════════════════
+const MACRO_EVENTS = [
+  { time:'08:30', name:'German CPI (MoM)', currency:'EUR', impact:'high', prev:'0.4%', forecast:'0.3%' },
+  { time:'10:00', name:'Eurozone Trade Balance', currency:'EUR', impact:'med', prev:'€14.4B', forecast:'€15.1B' },
+  { time:'13:30', name:'US Retail Sales (MoM)', currency:'USD', impact:'high', prev:'-0.9%', forecast:'0.6%' },
+  { time:'13:30', name:'US Building Permits', currency:'USD', impact:'med', prev:'1.47M', forecast:'1.45M' },
+  { time:'14:15', name:'US Industrial Production', currency:'USD', impact:'med', prev:'-0.1%', forecast:'0.3%' },
+  { time:'18:00', name:'FOMC Decision (Mar 18)', currency:'USD', impact:'high', prev:'4.25-4.50%', forecast:'Unchanged' },
+  { time:'18:30', name:'Powell Press Conference', currency:'USD', impact:'high', prev:'—', forecast:'Dot Plot' },
+  { time:'Jeudi', name:'ECB Minutes', currency:'EUR', impact:'med', prev:'—', forecast:'Hawkish tone?' },
+];
+
+function renderMacro() {
+  const cal = document.getElementById('macro-cal');
+  cal.innerHTML = MACRO_EVENTS.map(e => {
+    const impClass = e.impact === 'high' ? 'impact-high' : e.impact === 'med' ? 'impact-med' : 'impact-low';
+    const ccyColor = e.currency === 'EUR' ? '#3b82f6' : e.currency === 'USD' ? '#22c55e' : '#eab308';
+    return `<div class="macro-event">
+      <div class="macro-top">
+        <span class="macro-time">${e.time}</span>
+        <span class="macro-ccy" style="color:${ccyColor};background:${ccyColor}20">${e.currency}</span>
+        <div class="macro-impact ${impClass}"></div>
+      </div>
+      <div class="macro-name">${e.name}</div>
+      <div class="macro-bot">
+        <span class="macro-figure">Prev: <span>${e.prev}</span></span>
+        <span class="macro-figure">Fcst: <span>${e.forecast}</span></span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════════════
+// AI ANALYSIS
+// ═══════════════════════════════════════════════════════
+async function runAI() {
+  const btn = document.getElementById('ai-btn');
+  const out = document.getElementById('ai-output');
+  btn.disabled = true;
+  btn.textContent = '⏳ Analyse en cours…';
+  out.textContent = '';
+
+  // Build context from current state
+  const data = candles;
+  if (!data || data.length < 30) { out.textContent = 'Données insuffisantes. Rafraîchis le dashboard.'; btn.disabled=false; btn.textContent='⚡ Analyser le setup EUR/USD maintenant'; return; }
+
+  const { rsi, macd, e9, e21, atr, cur } = updateIndicators(data) || {};
+  const { pivot, r1, s1 } = calcPivots(data);
+  const last5 = data.slice(-5).map(c => `O:${c.open} H:${c.high} L:${c.low} C:${c.close}`).join(' | ');
+  const utcH = new Date().getUTCHours();
+
+  const prompt = `Tu es un trader Forex expert. Voici les données EUR/USD en temps réel (TF: ${currentTF}) :
+
+Prix actuel: ${lastPrice || cur}
+Session UTC: ${utcH}h
+RSI(14): ${calcRSI(data)}
+MACD: ${calcMACD(data).toFixed(5)}
+EMA9: ${calcEMA(data,9).slice(-1)[0].value} | EMA21: ${calcEMA(data,21).slice(-1)[0].value} | EMA50: ${calcEMA(data,50).slice(-1)[0].value}
+ATR(14): ${calcATR(data)} pips
+Pivot: ${calcPivots(data).pivot} | R1: ${calcPivots(data).r1} | S1: ${calcPivots(data).s1}
+5 dernières bougies: ${last5}
+
+Calendrier macro clé cette semaine: FOMC mercredi 18 mars (taux stables attendus), Retail Sales US aujourd'hui 13h30, German CPI ce matin.
+
+Fournis une analyse concise en français structurée ainsi:
+1. BIAIS DIRECTIONNEL (1-2 phrases, clair: haussier/baissier/neutre et pourquoi)
+2. SETUP INTRADAY (signal d'entrée précis, invalidation)
+3. NIVEAUX CIBLES (target 1, target 2, stop loss en pips)
+4. RISQUES (ce qui pourrait invalider le setup)
+5. SCORE DE CONFIANCE (ex: 7/10)
+
+Sois direct, précis, court. Pas de généralités.`;
+
+  try {
+    const response = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+    const result = await response.json();
+    const text = result.content?.[0]?.text || 'Erreur API.';
+    out.textContent = text;
+  } catch(e) {
+    // Fallback demo
+    const rsiVal = calcRSI(data);
+    const bullish = rsiVal > 55;
+    out.textContent = `1. BIAIS DIRECTIONNEL\n${bullish ? 'Haussier' : 'Baissier'} — RSI à ${rsiVal}, prix ${bullish ? 'au-dessus' : 'en-dessous'} des EMAs principales.\n\n2. SETUP INTRADAY\nRechercher un ${bullish ? 'pullback sur EMA9 pour entrer long' : 'rebond vers EMA9 pour shorter'}. Confirmation sur clôture de bougie 5m.\n\n3. NIVEAUX CIBLES\nTarget 1: ${calcPivots(data)[bullish?'r1':'s1']} (+${bullish?'15':'15'} pips)\nStop Loss: ${bullish ? '−8' : '−8'} pips sous l'entrée\n\n4. RISQUES\nFOMC mercredi → éviter positions ouvertes la nuit. Retail Sales 13h30 = spike de volatilité.\n\n5. SCORE: 6/10 — Connecte ton proxy Railway pour données live.`;
+  }
+
+  btn.disabled = false;
+  btn.textContent = '⚡ Relancer l\'analyse';
+}
+
+// ═══════════════════════════════════════════════════════
+// PRICE TICKER UPDATE
+// ═══════════════════════════════════════════════════════
+async function updatePrice() {
+  const price = await fetchPrice();
+  const priceEl = document.getElementById('live-price');
+  const changeEl = document.getElementById('price-change');
+  const spreadEl = document.getElementById('spread-badge');
+
+  const prev = lastPrice || price;
+  if (price > prev) { priceEl.style.color = '#22c55e'; }
+  else if (price < prev) { priceEl.style.color = '#ef4444'; }
+  else { priceEl.style.color = 'var(--text)'; }
+  setTimeout(() => priceEl.style.color = 'var(--text)', 500);
+
+  lastPrice = price;
+  priceEl.textContent = price.toFixed(5);
+
+  if (prevClose) {
+    const diff = price - prevClose;
+    const pct = (diff / prevClose * 100).toFixed(3);
+    const pips = (diff * 10000).toFixed(1);
+    changeEl.textContent = `${diff > 0 ? '+' : ''}${pips} pips (${pct}%)`;
+    changeEl.className = 'change-' + (diff >= 0 ? 'pos' : 'neg');
+  }
+
+  // Simulated spread
+  spreadEl.textContent = `Spread: ${(0.5 + Math.random()*0.5).toFixed(1)} pips`;
+}
+
+// ═══════════════════════════════════════════════════════
+// MAIN LOAD
+// ═══════════════════════════════════════════════════════
+async function loadChart() {
+  candles = await fetchCandles(currentTF);
+  if (candles.length > 0) prevClose = candles[candles.length - 2]?.close;
+
+  candleSeries.setData(candles);
+  ema9Series.setData(calcEMA(candles, 9));
+  ema21Series.setData(calcEMA(candles, 21));
+  ema50Series.setData(calcEMA(candles, 50));
+  chart.timeScale().fitContent();
+
+  updateIndicators(candles);
+  renderLevels(candles);
+  await updatePrice();
+}
+
+async function refreshAll() {
+  document.getElementById('refresh-btn').textContent = '↻ …';
+  await loadChart();
+  renderMacro();
+  document.getElementById('refresh-btn').textContent = '↻ Refresh';
+}
+
+// ═══════════════════════════════════════════════════════
+// TF & PANEL SWITCHES
+// ═══════════════════════════════════════════════════════
+function setTF(tf) {
+  currentTF = tf;
+  document.querySelectorAll('#tf-bar .tf-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+  loadChart();
+}
+
+function showRightPanel(name) {
+  document.getElementById('levels-panel').style.display = name === 'levels' ? '' : 'none';
+  document.getElementById('screener').style.display = name === 'screener' ? '' : 'none';
+  document.getElementById('tab-levels').classList.toggle('active', name === 'levels');
+  document.getElementById('tab-screen').classList.toggle('active', name === 'screener');
+  if (name === 'screener') renderScreener();
+}
+
+function showBotPanel(name) {
+  document.getElementById('macro-cal').style.display = name === 'macro' ? '' : 'none';
+  document.getElementById('ai-panel').style.display = name === 'ai' ? '' : 'none';
+  document.getElementById('tab-macro').classList.toggle('active', name === 'macro');
+  document.getElementById('tab-ai').classList.toggle('active', name === 'ai');
+}
+
+// ═══════════════════════════════════════════════════════
+// BOOT
+// ═══════════════════════════════════════════════════════
+initChart();
+loadChart();
+renderMacro();
+setInterval(updatePrice, 15000); // live price every 15s
+setInterval(loadChart, 60000);   // candles every 1min
+</script>
+</body>
+</html>
